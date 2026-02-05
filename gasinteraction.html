@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>카드 조합 페이지</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 화면 캡쳐 라이브러리 추가 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" xintegrity="sha512-BNaRQnYJYiPSqHHDb58B0yaPfCu+Wgds8Gp/gU33kqBtgNS4tSPHuGibjNQVbXlmbrrdzaRhTygDabRESOLJtw==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <style>
+        body { 
+            font-family: "Inter", sans-serif; 
+            background-color: #ffffff; /* 흰색 배경 */
+            color: #1f2937; /* gray-800 텍스트 */
+        }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #e5e7eb; /* gray-200 */ }
+        ::-webkit-scrollbar-thumb { background: #9ca3af; /* gray-400 */ border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #6b7280; /* gray-500 */ }
+
+        /* 드래그 대상 카드 (왼쪽 패널) */
+        .draggable-card {
+            transition: all 0.2s ease-in-out;
+            cursor: grab;
+        }
+        .draggable-card:hover {
+            transform: scale(1.03);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .draggable-card:active {
+            cursor: grabbing;
+            transform: scale(1.01);
+        }
+        
+        /* 오른쪽 드롭 영역 기본 스타일 */
+        .dropzone {
+            transition: all 0.2s ease-in-out;
+            border: 2px dashed #d1d5db; /* gray-300 */
+            background-color: #f9fafb; /* gray-50 */
+            width: 100%;
+            border-radius: 0.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px;
+            color: #6b7280; /* gray-500 */
+            text-align: center;
+            font-size: 0.875rem; /* text-sm */
+            aspect-ratio: 5 / 7; /* 카드 비율 (5:7)로 수정 */
+        }
+        
+        /* 요인(부피,온도 등) 드롭존 - 스케치 색상 반영 */
+        .dropzone-factor { 
+            background-color: #f3f4f6; /* gray-100 */
+        }
+        .dropzone-factor.blue-bg { background-color: #dbeafe; /* blue-100 */ }
+        .dropzone-factor.pink-bg { background-color: #fce7f3; /* pink-100 */ }
+
+        /* 관계(증가,감소) 드롭존 - 스케치 색상 반영 */
+        .dropzone-relation { 
+            cursor: pointer; /* 클릭 가능 표시 */
+            background-color: #ffffff; /* 흰색 배경 */
+        }
+        .dropzone-relation:hover:not(.drop-filled) {
+            transform: scale(1.02);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.03);
+        }
+
+        /* 드래그 오버 상태 */
+        .drag-over {
+            background-color: rgba(99, 102, 241, 0.1) !important;
+            border-color: #6366f1 !important; /* indigo-500 */
+        }
+        
+        /* 카드가 채워진 상태 */
+        .drop-filled {
+            border-style: solid;
+            border-color: transparent;
+            background-color: transparent !important; /* 배경색 제거 */
+            padding: 0; /* 카드가 꽉 차도록 패딩 제거 */
+        }
+        /* 카드가 채워졌을 때 플레이스홀더 숨기기 */
+        .drop-filled > .dropzone-placeholder {
+            display: none;
+        }
+        /* 카드가 채워진 '관계' 드롭존은 클릭 해제 기능 표시 */
+        .dropzone-relation.drop-filled {
+            cursor: pointer; /* 클릭으로 해제 가능 */
+        }
+
+        /* 카드 소스 패널 (왼쪽) */
+        #card-source-panel {
+            border: 2px dashed #d1d5db; /* gray-300 */
+        }
+        #card-source-panel.drag-over {
+            background-color: rgba(30, 41, 59, 0.1); /* slate-800 옅게 */
+            border-color: #9ca3af; /* gray-400 */
+        }
+
+        /* 모달 스타일 */
+        .modal {
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.4);
+            display: none; /* 기본 숨김 */
+            align-items: center;
+            justify-content: center;
+        }
+        .modal-content {
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            max-width: 500px;
+            width: 90%;
+            position: relative;
+        }
+        .close-button {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+            cursor: pointer;
+            position: absolute;
+            top: 10px;
+            right: 20px;
+        }
+        .close-button:hover,
+        .close-button:focus {
+            color: #000;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .modal-card {
+            width: 100px; /* 팝업 내 카드 크기 */
+            height: auto;
+            cursor: pointer;
+            transition: transform 0.2s;
+            border: 2px solid transparent;
+            border-radius: 0.5rem; /* 둥근 모서리 */
+            overflow: hidden; /* 둥근 모서리 적용 */
+        }
+        .modal-card:hover {
+            transform: scale(1.05);
+            border-color: #818cf8; /* indigo-400 */
+        }
+        .modal-card.selected {
+            border-color: #6366f1; /* indigo-500 */
+            box-shadow: 0 0 0 3px #6366f1;
+        }
+    </style>
+</head>
+<body class="bg-white text-gray-800">
+
+    <div class="grid grid-cols-1 md:grid-cols-3 min-h-screen">
+        
+        <!-- 좌측 카드 패널 (스크롤 제거) -->
+        <aside id="card-source-panel"
+               class="md:col-span-1 bg-gray-50 p-4 sm:p-6" 
+               data-zone-type="return"
+               ondrop="drop(event)"
+               ondragover="allowDrop(event)"
+               ondragenter="dragEnter(event)"
+               ondragleave="dragLeave(event)">
+            
+            <h2 class="text-2xl font-bold text-indigo-600 mb-6 text-center">기체의 상태(변화요인)</h2>
+            <p class="text-center text-gray-500 text-sm mb-4 -mt-4">(카드를 여기로 드래그해서 되돌리기)</p>
+            
+            <div id="card-list-container" class="grid grid-cols-2 gap-3"> <!-- 간격 좁힘 -->
+                
+                <!-- 부피 카드 -->
+                <div id="card-vol" class="draggable-card" draggable="true" ondragstart="drag(event)" data-card-group="factor" data-card-color="blue">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/vol.jpg" alt="기체의 부피" class="w-[70%] h-auto object-cover pointer-events-none mx-auto">
+                </div>
+                <!-- 거리 카드 -->
+                <div id="card-dist" class="draggable-card" draggable="true" ondragstart="drag(event)" data-card-group="factor" data-card-color="pink">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/vol-1.jpg" alt="입자 사이의 거리" class="w-[70%] h-auto object-cover pointer-events-none mx-auto">
+                </div>
+                <!-- 온도 카드 -->
+                <div id="card-tem" class="draggable-card" draggable="true" ondragstart="drag(event)" data-card-group="factor" data-card-color="blue">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/tem.jpg" alt="기체의 온도" class="w-[70%] h-auto object-cover pointer-events-none mx-auto">
+                </div>
+                <!-- 속력 카드 -->
+                <div id="card-speed" class="draggable-card" draggable="true" ondragstart="drag(event)" data-card-group="factor" data-card-color="pink">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/tem-1.jpg" alt="입자의 속력" class="w-[70%] h-auto object-cover pointer-events-none mx-auto">
+                </div>
+                <!-- 압력 카드 -->
+                <div id="card-pre" class="draggable-card" draggable="true" ondragstart="drag(event)" data-card-group="factor" data-card-color="blue">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/pre.jpg" alt="기체의 압력" class="w-[70%] h-auto object-cover pointer-events-none mx-auto">
+                </div>
+                <!-- 충돌 카드 -->
+                <div id="card-collide" class="draggable-card" draggable="true" ondragstart="drag(event)" data-card-group="factor" data-card-color="pink">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/pre-1.jpg" alt="입자의 충돌 횟수" class="w-[70%] h-auto object-cover pointer-events-none mx-auto">
+                </div>
+                 <!-- 충돌세기 카드 -->
+                <div id="card-strength" class="draggable-card" draggable="true" ondragstart="drag(event)" data-card-group="factor" data-card-color="pink">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/pre-2.jpg" alt="입자의 충돌 세기" class="w-[70%] h-auto object-cover pointer-events-none mx-auto">
+                </div>
+            </div>
+        </aside>
+
+        <!-- 우측 작업 공간 (스크롤 제거, 캡쳐 ID 추가) -->
+        <main id="main-content" class="md:col-span-2 bg-white p-6 sm:p-8">
+            
+            <div class="bg-gray-100 rounded-lg shadow-xl p-6 sm:p-8 w-full min-h-[600px] flex flex-col space-y-6">
+
+                <!-- 모둠 입력란 추가 -->
+                <div class="text-right font-semibold text-lg text-gray-700">
+                    기체의 성질 - (
+                    <input type="text" class="w-12 text-center bg-white border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-indigo-500" placeholder="  ">
+                    )모둠
+                </div>
+
+                <!-- 일정하게 유지해야하는 요인 -->
+                <section>
+                    <div class="flex justify-between items-center mb-4">
+                        <h3 class="text-xl font-semibold text-indigo-600 text-center">일정하게 유지해야하는 요인</h3>
+                        <!-- (+) 추가하기 버튼 -->
+                        <button id="add-const-slot-button" class="text-sm bg-indigo-500 hover:bg-indigo-600 text-white font-semibold py-1 px-3 rounded-lg transition-colors">
+                            (+) 추가하기
+                        </button>
+                    </div>
+                    <!-- 슬롯이 추가될 컨테이너 -->
+                    <div id="constant-factors-grid" class="grid grid-cols-2 gap-4 max-w-md mx-auto"> <!-- 간격 좁힘, 너비 조정 -->
+                        
+                        <!-- 슬롯 1 (하늘색, 고정) -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <div id="zone-const-factor-1" class="dropzone dropzone-factor blue-bg"
+                                 data-zone-type="factor" data-zone-color="blue"
+                                 ondrop="drop(event)" ondragover="allowDrop(event)"
+                                 ondragenter="dragEnter(event)" ondragleave="dragLeave(event)">
+                                 <span class="dropzone-placeholder">요인 카드</span>
+                            </div>
+                            <div id="zone-const-relation-1" class="dropzone dropzone-relation drop-filled">
+                                <!-- 일정 카드 고정 -->
+                                <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/const.jpg" alt="일정" class="w-full h-full object-contain pointer-events-none">
+                            </div>
+                        </div>
+                        
+                        <!-- 슬롯 2 (분홍색, 팝업으로 변경) -->
+                        <div class="grid grid-cols-2 gap-2">
+                            <div id="zone-const-factor-2" class="dropzone dropzone-factor pink-bg"
+                                 data-zone-type="factor" data-zone-color="pink"
+                                 ondrop="drop(event)" ondragover="allowDrop(event)"
+                                 ondragenter="dragEnter(event)" ondragleave="dragLeave(event)">
+                                 <span class="dropzone-placeholder">요인 카드</span>
+                            </div>
+                            <!-- '일정' 고정에서 팝업으로 변경 -->
+                            <div id="zone-const-relation-2" class="dropzone dropzone-relation"
+                                 data-zone-type="relation"
+                                 onclick="openRelationModal(this)">
+                                 <span class="dropzone-placeholder">클릭</span>
+                            </div>
+                        </div>
+                        <!-- 동적 슬롯이 여기에 추가됩니다 -->
+                    </div>
+                </section>
+
+                <hr class="border-gray-300">
+
+                <!-- 상호작용 -->
+                <section class="flex-grow flex flex-col">
+                    <h3 class="text-xl font-semibold text-indigo-600 mb-4 text-center">상호작용</h3> <!-- 간격 좁힘 -->
+                    
+                    <div class="flex-grow grid grid-cols-3 items-center gap-4">
+                        
+                        <!-- 왼쪽 열 -->
+                        <div class="flex flex-col space-y-4"> <!-- 간격 좁힘 -->
+                            <!-- 상호작용 슬롯 1 -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <div id="zone-inter-factor-1" class="dropzone dropzone-factor blue-bg"
+                                     data-zone-type="factor" data-zone-color="blue"
+                                     ondrop="drop(event)" ondragover="allowDrop(event)"
+                                     ondragenter="dragEnter(event)" ondragleave="dragLeave(event)">
+                                     <span class="dropzone-placeholder">요인 카드</span>
+                                </div>
+                                <div id="zone-inter-relation-1" class="dropzone dropzone-relation"
+                                     data-zone-type="relation"
+                                     onclick="openRelationModal(this)">
+                                     <span class="dropzone-placeholder">클릭</span>
+                                </div>
+                            </div>
+                            <!-- 상호작용 슬롯 2 -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <div id="zone-inter-factor-2" class="dropzone dropzone-factor pink-bg"
+                                     data-zone-type="factor" data-zone-color="pink"
+                                     ondrop="drop(event)" ondragover="allowDrop(event)"
+                                     ondragenter="dragEnter(event)" ondragleave="dragLeave(event)">
+                                     <span class="dropzone-placeholder">요인 카드</span>
+                                </div>
+                                <div id="zone-inter-relation-2" class="dropzone dropzone-relation"
+                                     data-zone-type="relation"
+                                     onclick="openRelationModal(this)">
+                                     <span class="dropzone-placeholder">클릭</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 중앙 화살표 (크기/두께/간격 수정) -->
+                        <div class="flex flex-col items-center justify-center text-red-500 space-y-6">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-20 h-20" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="4" d="M17 8l4 4m0 0l-4 4m4-4H3" /></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-20 h-20" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="4" d="M7 16l-4-4m0 0l4-4m-4 4h18" /></svg>
+                        </div>
+                        
+                        <!-- 오른쪽 열 -->
+                        <div class="flex flex-col space-y-4"> <!-- 간격 좁힘 -->
+                            <!-- 상호작용 슬롯 3 -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <div id="zone-inter-factor-3" class="dropzone dropzone-factor blue-bg"
+                                     data-zone-type="factor" data-zone-color="blue"
+                                     ondrop="drop(event)" ondragover="allowDrop(event)"
+                                     ondragenter="dragEnter(event)" ondragleave="dragLeave(event)">
+                                     <span class="dropzone-placeholder">요인 카드</span>
+                                </div>
+                                <div id="zone-inter-relation-3" class="dropzone dropzone-relation"
+                                     data-zone-type="relation"
+                                     onclick="openRelationModal(this)">
+                                     <span class="dropzone-placeholder">클릭</span>
+                                </div>
+                            </div>
+                            <!-- 상호작용 슬롯 4 -->
+                            <div class="grid grid-cols-2 gap-2">
+                                <div id="zone-inter-factor-4" class="dropzone dropzone-factor pink-bg"
+                                     data-zone-type="factor" data-zone-color="pink"
+                                     ondrop="drop(event)" ondragover="allowDrop(event)"
+                                     ondragenter="dragEnter(event)" ondragleave="dragLeave(event)">
+                                     <span class="dropzone-placeholder">요인 카드</span>
+                                </div>
+                                <div id="zone-inter-relation-4" class="dropzone dropzone-relation"
+                                     data-zone-type="relation"
+                                     onclick="openRelationModal(this)">
+                                     <span class="dropzone-placeholder">클릭</span>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </section>
+                
+                <footer class="text-center mt-4"> <!-- 간격 좁힘 -->
+                    <div class="flex justify-center space-x-4">
+                        <button id="reset-button" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold transition-colors">
+                            초기화
+                        </button>
+                        <button id="capture-button" class="px-6 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold transition-colors">
+                            화면 캡쳐
+                        </button>
+                    </div>
+                </footer>
+            </div>
+            
+        </main>
+    </div>
+
+    <!-- 팝업 모달 (일정 카드 다시 추가) -->
+    <div id="relationModal" class="modal">
+        <div class="modal-content">
+            <span class="close-button">&times;</span>
+            <h3 class="text-xl font-semibold text-indigo-600 mb-6 text-center">변화 선택</h3>
+            <!-- 일정 카드 다시 추가, grid-cols-3로 변경 -->
+            <div class="grid grid-cols-3 gap-4 justify-items-center max-w-sm mx-auto">
+                <div id="modal-card-up" class="modal-card" data-card-id="card-up">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/up.jpg" alt="증가" class="w-full h-auto object-cover">
+                </div>
+                <div id="modal-card-down" class="modal-card" data-card-id="card-down">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/down.jpg" alt="감소" class="w-full h-auto object-cover">
+                </div>
+                <!-- 일정 카드 다시 추가 -->
+                <div id="modal-card-const" class="modal-card" data-card-id="card-const">
+                    <img src="https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/const.jpg" alt="일정" class="w-full h-auto object-cover">
+                </div>
+            </div>
+            <div class="text-center mt-6">
+                <button id="select-relation-button" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold transition-colors">
+                    선택 완료
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 카드 이미지 링크 (팝업용)
+        const cardImageLinks = {
+            "card-up": "https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/up.jpg",
+            "card-down": "https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/down.jpg",
+            "card-const": "https://raw.githubusercontent.com/abcdwh-boop/SciClass/refs/heads/main/const.jpg",
+        };
+        const cardAltTexts = {
+            "card-up": "증가",
+            "card-down": "감소",
+            "card-const": "일정",
+        };
+
+
+        let currentTargetDropzone = null; // 팝업으로 카드를 배치할 드롭존
+        let selectedRelationCardId = null; // 팝업에서 선택된 카드 ID
+        let constantSlotCounter = 2; // 동적 슬롯 카운터
+
+        // 드래그를 허용
+        function allowDrop(ev) {
+            ev.preventDefault();
+        }
+
+        // 드래그 시작: 카드의 id와 card-color를 데이터로 설정
+        function drag(ev) {
+            ev.dataTransfer.setData("text/plain", ev.target.id); // 드래그하는 카드의 ID 저장
+            ev.dataTransfer.setData("card-color", ev.target.dataset.cardColor); // 카드의 색상 정보 저장
+        }
+
+        // 드롭존에 진입
+        function dragEnter(ev) {
+            ev.preventDefault();
+            const zoneType = ev.currentTarget.dataset.zoneType;
+            if (zoneType === 'factor' || zoneType === 'return') {
+                ev.currentTarget.classList.add('drag-over');
+            }
+        }
+
+        // 드롭존에서 이탈
+        function dragLeave(ev) {
+            ev.currentTarget.classList.remove('drag-over');
+        }
+
+        // 드롭 시
+        function drop(ev) {
+            ev.preventDefault();
+            
+            const cardId = ev.dataTransfer.getData("text/plain");
+            const cardColor = ev.dataTransfer.getData("card-color"); // 드래그한 카드의 색상 가져오기
+            const cardElement = document.getElementById(cardId);
+            if (!cardElement) return;
+
+            const dropZone = ev.currentTarget;
+            const originalParent = cardElement.parentElement; 
+
+            dropZone.classList.remove('drag-over');
+
+            const zoneType = dropZone.dataset.zoneType;
+            const zoneColor = dropZone.dataset.zoneColor; // 드롭존의 색상 가져오기
+
+            // 1. 왼쪽 패널(return)로 드롭된 경우
+            if (zoneType === 'return') {
+                returnCardToSource(cardElement);
+                // 원래 있던 드롭존의 플레이스홀더 복원
+                if (originalParent && originalParent.dataset.zoneType === 'factor') {
+                    restorePlaceholder(originalParent, "요인 카드");
+                }
+                return;
+            }
+
+            // 2. 오른쪽 'factor' 드롭존에 드롭된 경우
+            if (zoneType === 'factor') {
+                
+                // A. 색상 일치 확인
+                if (cardColor !== zoneColor) {
+                    console.warn("Color mismatch: Card(" + cardColor + ") cannot go into Zone(" + zoneColor + ")");
+                    return; // 색상이 다르면 드롭 거부
+                }
+
+                // 2a. 드롭존에 이미 카드가 있는지 확인
+                const existingCard = dropZone.querySelector('.draggable-card');
+                if (existingCard) {
+                    returnCardToSource(existingCard); // 기존 카드 왼쪽 패널로 되돌림
+                }
+                
+                // 2b. 드롭존에 카드 추가
+                dropZone.innerHTML = ''; // placeholder 삭제
+                dropZone.appendChild(cardElement);
+                dropZone.classList.add('drop-filled');
+                
+                // 카드 스타일을 드롭존에 꽉 차게 변경 (잘림/작아짐 문제 해결)
+                const img = cardElement.querySelector('img');
+                if (img) {
+                    img.style.width = '100%';
+                    img.style.height = '100%';
+                    img.style.objectFit = 'contain'; // 'contain'으로 비율 유지하며 채우기
+                    img.style.margin = '0';
+                }
+
+                // 2c. 원래 있던 드롭존의 플레이스홀더 복원 (다른 드롭존으로 옮겼을 경우)
+                if (originalParent && originalParent.dataset.zoneType === 'factor' && originalParent.id !== dropZone.id) {
+                    restorePlaceholder(originalParent, "요인 카드");
+                }
+            }
+        }
+        
+        // 카드 되돌리기 (왼쪽 패널로)
+        function returnCardToSource(cardElement) {
+            if (!cardElement) return;
+            
+            // 드롭존에서 적용했던 인라인 스타일 제거 (잘림/작아짐 문제 해결)
+            const img = cardElement.querySelector('img');
+            if (img) {
+                img.style.width = '';
+                img.style.height = '';
+                img.style.objectFit = '';
+                img.style.margin = '';
+            }
+            
+            document.getElementById('card-list-container').appendChild(cardElement);
+        }
+        
+        // 드롭존 플레이스홀더 복원
+        function restorePlaceholder(dropZone, text) {
+            if (!dropZone) return;
+            dropZone.innerHTML = `<span class="dropzone-placeholder">${text}</span>`;
+            dropZone.classList.remove('drop-filled');
+        }
+
+        // --- 모달 관련 JavaScript ---
+        const relationModal = document.getElementById("relationModal");
+        const closeButton = document.querySelector(".close-button");
+        const selectRelationButton = document.getElementById("select-relation-button");
+        const modalCards = document.querySelectorAll(".modal-card");
+
+        // 팝업 모달 열기
+        function openRelationModal(dropZone) {
+            
+            // 이미 카드가 있으면, 팝업을 여는 대신 카드를 제거 (클릭으로 해제)
+            if (dropZone.classList.contains('drop-filled')) {
+                restorePlaceholder(dropZone, "클릭");
+                return;
+            }
+
+            currentTargetDropzone = dropZone; // 현재 클릭된 드롭존 저장
+            relationModal.style.display = "flex"; // 모달 표시
+            
+            // 모달이 열릴 때 이전에 선택된 카드 스타일 초기화
+            modalCards.forEach(card => card.classList.remove('selected'));
+            selectedRelationCardId = null;
+        }
+
+        // 닫기 버튼 클릭 시 모달 닫기
+        closeButton.onclick = function() {
+            relationModal.style.display = "none";
+            currentTargetDropzone = null;
+            selectedRelationCardId = null;
+        }
+
+        // 모달 바깥 영역 클릭 시 모달 닫기
+        window.onclick = function(event) {
+            if (event.target == relationModal) {
+                relationModal.style.display = "none";
+                currentTargetDropzone = null;
+                selectedRelationCardId = null;
+            }
+        }
+
+        // 모달 내 카드 선택
+        modalCards.forEach(card => {
+            card.addEventListener('click', function() {
+                modalCards.forEach(c => c.classList.remove('selected')); // 기존 선택 해제
+                this.classList.add('selected'); // 현재 카드 선택
+                selectedRelationCardId = this.dataset.cardId;
+            });
+        });
+
+        // "선택 완료" 버튼 클릭 시
+        selectRelationButton.onclick = function() {
+            if (selectedRelationCardId && currentTargetDropzone) {
+                // 팝업으로 선택된 카드를 드롭존에 배치
+                const cardImgSrc = cardImageLinks[selectedRelationCardId];
+                const cardAltText = cardAltTexts[selectedRelationCardId];
+                
+                // object-contain 사용 (카드 안 잘리게)
+                currentTargetDropzone.innerHTML = `<img src="${cardImgSrc}" alt="${cardAltText}" class="w-full h-full object-contain pointer-events-none">`;
+                currentTargetDropzone.classList.add('drop-filled');
+
+                relationModal.style.display = "none"; // 모달 닫기
+                currentTargetDropzone = null;
+                selectedRelationCardId = null;
+            } else {
+                alert("카드를 선택해주세요!");
+            }
+        }
+
+        // (+) 추가하기 버튼 로직 (분홍색 슬롯을 팝업으로 생성하도록 수정)
+        function addConstantFactorSlot() {
+            constantSlotCounter++; // 카운터 증가
+
+            const newSlotHTML = `
+                <!-- 동적 슬롯 ${constantSlotCounter} -->
+                <div class="grid grid-cols-2 gap-2 dynamic-slot">
+                    <div id="zone-const-factor-${constantSlotCounter}" class="dropzone dropzone-factor pink-bg"
+                         data-zone-type="factor" data-zone-color="pink">
+                         <span class="dropzone-placeholder">요인 카드</span>
+                    </div>
+                    <!-- '일정' 고정에서 팝업으로 변경 -->
+                    <div id="zone-const-relation-${constantSlotCounter}" class="dropzone dropzone-relation"
+                         data-zone-type="relation"
+                         onclick="openRelationModal(this)">
+                         <span class="dropzone-placeholder">클릭</span>
+                    </div>
+                </div>
+            `;
+            
+            const grid = document.getElementById('constant-factors-grid');
+            grid.insertAdjacentHTML('beforeend', newSlotHTML);
+
+            // 중요: 새로 생성된 '요인' 드롭존에 이벤트 리스너를 수동으로 추가해야 합니다.
+            const newFactorZone = document.getElementById(`zone-const-factor-${constantSlotCounter}`);
+            newFactorZone.ondrop = drop;
+            newFactorZone.ondragover = allowDrop;
+            newFactorZone.ondragenter = dragEnter;
+            newFactorZone.ondragleave = dragLeave;
+            
+            // '관계' 드롭존은 HTML에 'onclick'이 포함되어 있으므로 별도 추가 X
+        }
+
+        // (+) 추가하기 버튼에 이벤트 리스너 연결
+        document.getElementById('add-const-slot-button').addEventListener('click', addConstantFactorSlot);
+
+
+        // 초기화 버튼 로직 (분홍색 '일정' 슬롯도 리셋하도록 수정)
+        document.getElementById('reset-button').addEventListener('click', function() {
+            // 1. 모든 '요인' 드롭존을 찾아서 비움
+            const factorDropzones = document.querySelectorAll('.dropzone-factor');
+            factorDropzones.forEach(zone => {
+                restorePlaceholder(zone, "요인 카드");
+            });
+            
+            // 2. '상호작용' 섹션의 '관계' 드롭존 비움
+            const interRelationDropzones = document.querySelectorAll('[id^="zone-inter-relation"]');
+            interRelationDropzones.forEach(zone => {
+                restorePlaceholder(zone, "클릭");
+            });
+            
+            // 3. '일정 요인' 섹션의 분홍색 '관계' 드롭존(기본 슬롯) 비움
+            const constRelationDropzone = document.getElementById('zone-const-relation-2');
+            if (constRelationDropzone) {
+                restorePlaceholder(constRelationDropzone, "클릭");
+            }
+
+            // 4. 동적으로 추가된 '일정' 슬롯 제거 (이 안에 있던 팝업 슬롯도 함께 제거됨)
+            const dynamicSlots = document.querySelectorAll('.dynamic-slot');
+            dynamicSlots.forEach(slot => slot.remove());
+            constantSlotCounter = 2; // 카운터 리셋
+            
+            // 5. 모든 드래그 가능한 카드를 찾아서 왼쪽 패널로 이동 (충돌세기카드 포함)
+            const allDraggableCardsInPanel = [
+                'card-vol', 'card-dist', 'card-tem', 
+                'card-speed', 'card-pre', 'card-collide',
+                'card-strength' 
+            ];
+            const cardListContainer = document.getElementById('card-list-container');
+            
+            allDraggableCardsInPanel.forEach(id => {
+                const card = document.getElementById(id);
+                if (card && !cardListContainer.contains(card)) { 
+                    returnCardToSource(card);
+                }
+            });
+        });
+
+        // 화면 캡쳐 로직
+        document.getElementById('capture-button').addEventListener('click', function() {
+            const captureElement = document.getElementById('main-content');
+            const footerButtons = document.querySelector('footer');
+
+            // 캡쳐 중 버튼 숨기기
+            if (footerButtons) footerButtons.style.display = 'none';
+
+            html2canvas(captureElement, {
+                useCORS: true, // 외부 이미지(GitHub)를 캡쳐하기 위해 필요
+                backgroundColor: '#ffffff', // 캡쳐 배경색을 흰색으로
+                scale: 2 // 해상도 2배
+            }).then(canvas => {
+                // 캔버스를 이미지 URL로 변환
+                const imageURL = canvas.toDataURL('image/png');
+                
+                // 다운로드 링크 생성
+                const downloadLink = document.createElement('a');
+                downloadLink.href = imageURL;
+                downloadLink.download = 'card-combination.png';
+                
+                // 링크 클릭 (다운로드 실행)
+                document.body.appendChild(downloadLink);
+                downloadLink.click();
+                document.body.removeChild(downloadLink);
+
+                // 캡쳐 완료 후 버튼 다시 표시
+                if (footerButtons) footerButtons.style.display = 'block';
+
+            }).catch(err => {
+                console.error("화면 캡쳐 중 오류 발생:", err);
+                // 실패 시에도 버튼 다시 표시
+                if (footerButtons) footerButtons.style.display = 'block';
+                alert("캡쳐에 실패했습니다. 콘솔 로그를 확인해주세요.");
+            });
+        });
+    </script>
+
+</body>
+</html>
